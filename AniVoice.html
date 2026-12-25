@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AniVoice</title>
+<style>
+:root{--bg:#eef1fb;--card:#fff;--ink:#161a33;--accent:#4338ca;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#101226;--card:#1b1e3a;--ink:#eef0ff;--accent:#6d63e8;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:30rem;margin:auto;padding:1.25rem}
+h1{font-size:2rem;margin:.5rem 0}
+label{display:block;margin-top:1rem;font-weight:600}
+input,select,button,.dl{box-sizing:border-box;width:100%;padding:.8rem;margin-top:.3rem;border-radius:.6rem;border:1px solid var(--accent);background:var(--card);color:var(--ink);font:inherit}
+input[type=checkbox]{width:auto;margin-right:.5rem}
+button,.dl{display:block;text-align:center;background:var(--accent);color:#fff;font-weight:700;margin-top:1.25rem;text-decoration:none}
+button:disabled{opacity:.5}
+video{width:100%;margin-top:1rem;border-radius:.6rem}
+#etat{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<main>
+<h1>AniVoice</h1>
+<p>Choisis une vidéo sur ton téléphone et reçois-la doublée en français.</p>
+
+<label>Clé API ElevenLabs<input id="cle" type="password" autocomplete="off"></label>
+<label>Vidéo (commence par 1 minute)<input id="video" type="file"></label>
+<label>Langue d’origine
+<select id="langue">
+<option value="ja">Japonais</option>
+<option value="en">Anglais</option>
+<option value="auto">Détection automatique</option>
+</select></label>
+<label><input id="filigrane" type="checkbox" checked>Avec filigrane (laisse coché avec un petit forfait)</label>
+
+<button id="go">Doubler en français</button>
+<p id="etat" role="status"></p>
+<div id="resultat"></div>
+<p style="text-align:center;margin-top:2rem">Créé par KKJF</p>
+</main>
+
+<script>
+const API = 'https://api.elevenlabs.io/v1/dubbing';
+const $ = id => document.getElementById(id);
+const dire = t => $('etat').textContent = t;
+const pause = ms => new Promise(r => setTimeout(r, ms));
+
+try { $('cle').value = localStorage.getItem('cle') || ''; } catch (e) {}
+
+async function appel(url, options) {
+  const rep = await fetch(url, options);
+  if (!rep.ok) throw new Error('Erreur ' + rep.status + ' : ' + (await rep.text()).slice(0, 300));
+  return rep;
+}
+
+$('go').onclick = async () => {
+  const cle = $('cle').value.trim();
+  const fichier = $('video').files[0];
+  if (!cle || !fichier) return dire('Ajoute ta clé API et choisis une vidéo.');
+  try { localStorage.setItem('cle', cle); } catch (e) {}
+
+  $('go').disabled = true;
+  $('resultat').textContent = '';
+  const headers = { 'xi-api-key': cle };
+  try {
+    const form = new FormData();
+    form.append('file', fichier);
+    form.append('source_lang', $('langue').value);
+    form.append('target_lang', 'fr');
+    form.append('watermark', $('filigrane').checked);
+
+    dire('Envoi de la vidéo…');
+    const { dubbing_id } = await (await appel(API, { method: 'POST', headers, body: form })).json();
+
+    let info;
+    do {
+      dire('Doublage en cours. Garde cette page ouverte.\nIdentifiant : ' + dubbing_id);
+      await pause(10000);
+      info = await (await appel(API + '/' + dubbing_id, { headers })).json();
+    } while (info.status === 'dubbing');
+
+    if (info.status !== 'dubbed') throw new Error(info.error || 'Le doublage a échoué.');
+
+    dire('Téléchargement de la version française…');
+    const blob = await (await appel(API + '/' + dubbing_id + '/audio/fr', { headers })).blob();
+    const url = URL.createObjectURL(blob);
+
+    const lecteur = document.createElement('video');
+    lecteur.src = url;
+    lecteur.controls = true;
+    lecteur.playsInline = true;
+    const lien = document.createElement('a');
+    lien.href = url;
+    lien.download = 'anime-vf.mp4';
+    lien.className = 'dl';
+    lien.textContent = 'Enregistrer la vidéo';
+    $('resultat').append(lecteur, lien);
+    dire('Ta vidéo en VF est prête.');
+  } catch (e) {
+    dire(e.message);
+  } finally {
+    $('go').disabled = false;
+  }
+};
+</script>
+</body>
+</html>
